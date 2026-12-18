@@ -44,7 +44,7 @@
     "Sydney",
     "Tokyo"
   ],
-  "trained_at": "2026-04-06T17:19:04.414204",
+  "trained_at": "2026-12-18T17:34:56.091901",
   "model_type": "RandomForestClassifier",
   "n_samples": 5000
 }

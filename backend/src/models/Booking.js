@@ -115,6 +115,5 @@ bookingSchema.pre('save', function(next) {
 });
 
 bookingSchema.index({ user: 1, type: 1, status: 1 });
-bookingSchema.index({ bookingReference: 1 });
 
 module.exports = mongoose.model('Booking', bookingSchema);
