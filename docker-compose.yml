@@ -27,7 +27,7 @@ services:
     environment:
       NODE_ENV: production
       MONGODB_URI: mongodb://mongodb:27017/tripzy
-      JWT_SECRET: ${JWT_SECRET:-tripzy-change-this-in-production}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in a .env file next to docker-compose.yml}
       JWT_EXPIRES_IN: 7d
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       ML_SERVICE_URL: http://ml-service:8000
@@ -57,8 +57,6 @@ services:
       dockerfile: Dockerfile
       args:
         VITE_API_URL: http://localhost:5000/api
-        VITE_ML_SERVICE_URL: http://localhost:8000
-        VITE_MAPBOX_TOKEN: ${VITE_MAPBOX_TOKEN:-}
     container_name: tripzy-frontend
     restart: unless-stopped
     ports:
