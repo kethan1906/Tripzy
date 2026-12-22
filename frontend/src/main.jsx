@@ -1,47 +1,31 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
-import App from './App'
+import '@fontsource/bowlby-one/latin-400.css'
+import '@fontsource/atkinson-hyperlegible/latin-400.css'
+import '@fontsource/atkinson-hyperlegible/latin-700.css'
 import './styles/globals.css'
+import App from './App'
+import { queryClient } from './services/queryClient'
 
-// Register Service Worker for offline support + push notifications
-if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js')
-      .then(() => console.log('[Tripzy] SW registered'))
-      .catch(err => console.warn('[Tripzy] SW failed:', err))
-  })
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'))
 }
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 1000 * 60 * 5, retry: 1 },
-  },
-})
+const toastStyle = {
+  background: 'var(--panel)', color: 'var(--ink)', border: '2px solid var(--ink)', borderRadius: 8,
+  boxShadow: '3px 3px 0 var(--ink)', fontWeight: 700,
+}
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <App />
-        <Toaster
-          position="top-right"
-          toastOptions={{
-            duration: 4000,
-            style: {
-              background: '#1e293b',
-              color: '#f1f5f9',
-              border: '1px solid #334155',
-              borderRadius: '12px',
-              padding: '12px 16px',
-            },
-            success: { iconTheme: { primary: '#22c55e', secondary: '#fff' } },
-            error: { iconTheme: { primary: '#f43f5e', secondary: '#fff' } },
-          }}
-        />
+        <Toaster position="bottom-right" toastOptions={{ style: toastStyle }} />
       </BrowserRouter>
     </QueryClientProvider>
-  </React.StrictMode>,
+  </React.StrictMode>
 )

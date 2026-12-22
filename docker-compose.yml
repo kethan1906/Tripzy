@@ -1,74 +1,44 @@
-version: '3.9'
-
 services:
-  # MongoDB Database
   mongodb:
-    image: mongo:7.0
-    container_name: tripzy-mongodb
+    image: mongo:8.0
     restart: unless-stopped
-    ports:
-      - "27017:27017"
     volumes:
       - mongodb_data:/data/db
-    environment:
-      MONGO_INITDB_DATABASE: tripzy
-    networks:
-      - tripzy-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
-  # Backend API
-  backend:
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: tripzy-backend
+  ml-service:
+    build: ./ml-service
     restart: unless-stopped
-    ports:
-      - "5000:5000"
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
     environment:
       NODE_ENV: production
+      PORT: 5000
       MONGODB_URI: mongodb://mongodb:27017/tripzy
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in a .env file next to docker-compose.yml}
-      JWT_EXPIRES_IN: 7d
       OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
       ML_SERVICE_URL: http://ml-service:8000
-      FRONTEND_URL: http://localhost:3000
-      PORT: 5000
+      TRUST_PROXY: 1
     depends_on:
-      - mongodb
-    networks:
-      - tripzy-network
+      mongodb:
+        condition: service_healthy
+      ml-service:
+        condition: service_started
 
-  # ML Service
-  ml-service:
-    build:
-      context: ./ml-service
-      dockerfile: Dockerfile
-    container_name: tripzy-ml
-    restart: unless-stopped
-    ports:
-      - "8000:8000"
-    networks:
-      - tripzy-network
-
-  # Frontend
+  # Serves the built app and proxies /api to the backend, so only this port is published.
   frontend:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_URL: http://localhost:5000/api
-    container_name: tripzy-frontend
+    build: ./frontend
     restart: unless-stopped
     ports:
       - "3000:80"
     depends_on:
       - backend
-    networks:
-      - tripzy-network
 
 volumes:
   mongodb_data:
-
-networks:
-  tripzy-network:
-    driver: bridge
