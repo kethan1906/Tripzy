@@ -1,79 +1,61 @@
 /**
  * Group Model
- * Shared itinerary, expense splitting, and voting for group travel
+ * Members, shared trip and itinerary, polls, split expenses and chat.
  */
+const crypto = require('crypto');
 const mongoose = require('mongoose');
 
+const { ObjectId } = mongoose.Schema.Types;
+
 const memberSchema = new mongoose.Schema({
-  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  role: { type: String, enum: ['owner', 'admin', 'member'], default: 'member' },
+  user: { type: ObjectId, ref: 'User', required: true },
+  role: { type: String, enum: ['owner', 'member'], default: 'member' },
   joinedAt: { type: Date, default: Date.now },
-  status: { type: String, enum: ['invited', 'active', 'left'], default: 'invited' },
-  sharePercentage: { type: Number, default: 0 } // for expense splitting
+  status: { type: String, enum: ['active', 'left'], default: 'active' }
 }, { _id: false });
 
-const voteOptionSchema = new mongoose.Schema({
-  label: String,
-  description: String,
-  imageUrl: String,
-  votes: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }]
-}, { _id: true });
-
 const pollSchema = new mongoose.Schema({
-  question: { type: String, required: true },
-  options: [voteOptionSchema],
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  deadline: Date,
+  question: { type: String, required: true, trim: true, maxlength: 200 },
+  options: [{ label: { type: String, required: true, trim: true, maxlength: 100 }, votes: [{ type: ObjectId, ref: 'User' }] }],
+  createdBy: { type: ObjectId, ref: 'User' },
   isOpen: { type: Boolean, default: true },
   allowMultiple: { type: Boolean, default: false }
 }, { timestamps: true });
 
 const groupExpenseSchema = new mongoose.Schema({
-  title: String,
-  amount: Number,
+  title: { type: String, required: true, trim: true, maxlength: 120 },
+  amount: { type: Number, required: true, min: 0.01 },
   currency: { type: String, default: 'USD' },
-  paidBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  splitBetween: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-  splitType: { type: String, enum: ['equal', 'percentage', 'custom'], default: 'equal' },
+  category: { type: String, default: 'misc' },
+  paidBy: { type: ObjectId, ref: 'User', required: true },
   splits: [{
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    user: { type: ObjectId, ref: 'User' },
     amount: Number,
-    settled: { type: Boolean, default: false }
-  }],
-  category: String,
-  date: { type: Date, default: Date.now }
+    settled: { type: Boolean, default: false },
+    _id: false
+  }]
 }, { timestamps: true });
 
 const groupSchema = new mongoose.Schema({
-  name: { type: String, required: true, trim: true },
-  description: String,
-  trip: { type: mongoose.Schema.Types.ObjectId, ref: 'Trip' },
-  itinerary: { type: mongoose.Schema.Types.ObjectId, ref: 'Itinerary' },
+  name: { type: String, required: [true, 'Group name is required'], trim: true, maxlength: 100 },
+  description: { type: String, maxlength: 500 },
+  trip: { type: ObjectId, ref: 'Trip' },
+  itinerary: { type: ObjectId, ref: 'Itinerary' },
   members: [memberSchema],
   polls: [pollSchema],
   groupExpenses: [groupExpenseSchema],
   inviteCode: { type: String, unique: true, sparse: true },
-  isPublic: { type: Boolean, default: false },
-  coverImage: String,
-  settings: {
-    allowMemberInvite: { type: Boolean, default: false },
-    requireVoteForChanges: { type: Boolean, default: false },
-    defaultSplitType: { type: String, enum: ['equal', 'percentage', 'custom'], default: 'equal' }
-  },
   chatMessages: [{
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    user: { type: ObjectId, ref: 'User' },
     message: String,
-    timestamp: { type: Date, default: Date.now },
-    type: { type: String, enum: ['text', 'system', 'poll', 'expense'], default: 'text' }
+    timestamp: { type: Date, default: Date.now }
   }]
 }, { timestamps: true });
 
-// Generate invite code
-groupSchema.pre('save', function(next) {
-  if (!this.inviteCode) {
-    this.inviteCode = Math.random().toString(36).substring(2, 8).toUpperCase();
-  }
-  next();
+groupSchema.index({ 'members.user': 1 });
+
+groupSchema.pre('save', function setInviteCode() {
+  if (!this.inviteCode) this.inviteCode = crypto.randomBytes(4).toString('hex').slice(0, 6).toUpperCase();
 });
 
 module.exports = mongoose.model('Group', groupSchema);

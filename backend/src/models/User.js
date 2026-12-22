@@ -27,16 +27,9 @@ const userSchema = new mongoose.Schema({
     minlength: [6, 'Password must be at least 6 characters'],
     select: false  // Don't return password by default
   },
-  avatar: {
-    type: String,
-    default: null
-  },
   preferences: {
-    currency: { type: String, default: 'USD' },
-    language: { type: String, default: 'en' },
     notifications: {
-      email: { type: Boolean, default: true },
-      push: { type: Boolean, default: true },
+      tripReminders: { type: Boolean, default: true },
       weatherAlerts: { type: Boolean, default: true },
       crowdAlerts: { type: Boolean, default: true }
     },
@@ -46,8 +39,6 @@ const userSchema = new mongoose.Schema({
       default: 'comfort'
     }
   },
-  totalTrips: { type: Number, default: 0 },
-  totalSpent: { type: Number, default: 0 },
   isActive: { type: Boolean, default: true },
   lastLogin: { type: Date }
 }, {
@@ -55,10 +46,9 @@ const userSchema = new mongoose.Schema({
 });
 
 // Hash password before saving
-userSchema.pre('save', async function(next) {
-  if (!this.isModified('password')) return next();
+userSchema.pre('save', async function hashPassword() {
+  if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 12);
-  next();
 });
 
 // Compare password method

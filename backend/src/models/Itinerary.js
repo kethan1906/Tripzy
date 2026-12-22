@@ -1,6 +1,6 @@
 /**
  * Itinerary Model
- * Dynamic AI-generated travel itineraries
+ * Day-by-day plans produced by services/itineraryService.js
  */
 
 const mongoose = require('mongoose');
@@ -23,14 +23,7 @@ const activitySchema = new mongoose.Schema({
   currency: { type: String, default: 'USD' },
   crowdLevel: { type: String, enum: ['low', 'medium', 'high'] },
   weatherDependant: { type: Boolean, default: false },
-  alternativeActivity: {
-    title: String,
-    location: String,
-    reason: String
-  },
-  tips: [String],
-  bookingRequired: Boolean,
-  bookingLink: String
+  tips: [String]
 }, { _id: true });
 
 const dayPlanSchema = new mongoose.Schema({
@@ -41,18 +34,16 @@ const dayPlanSchema = new mongoose.Schema({
   weather: {
     condition: String,
     temperature: Number,
-    humidity: Number,
-    description: String,
-    icon: String
+    description: String
   },
   crowdForecast: {
     level: { type: String, enum: ['low', 'medium', 'high'] },
     score: Number,    // 0-100
-    peakHours: [String]
+    peakHours: [String],
+    source: { type: String, enum: ['model', 'rules'] }
   },
   activities: [activitySchema],
-  estimatedDayCost: Number,
-  notes: String
+  estimatedDayCost: Number
 }, { _id: false });
 
 const itinerarySchema = new mongoose.Schema({
@@ -87,23 +78,16 @@ const itinerarySchema = new mongoose.Schema({
     totalEstimatedCost: Number,
     currency: { type: String, default: 'USD' },
     topAttractions: [String],
-    bestTimeToVisit: String,
-    transportModes: [String]
+    withinBudget: Boolean
   },
 
   // Track dynamic updates
   updates: [{
     timestamp: { type: Date, default: Date.now },
-    reason: String,       // 'crowd_high', 'bad_weather', 'user_request'
+    reason: { type: String, enum: ['conditions', 'manual_edit'] },
     changes: String,
     previousVersion: Number
-  }],
-
-  generatedBy: {
-    type: String,
-    enum: ['ai', 'user', 'auto_update'],
-    default: 'ai'
-  }
+  }]
 }, {
   timestamps: true
 });

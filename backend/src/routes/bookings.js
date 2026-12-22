@@ -1,19 +1,20 @@
 const express = require('express');
-const {
-  searchFlights, searchHotels, searchGuides, searchTrains, searchBuses,
-  getBookings, createBooking, getBooking, cancelBooking, getBookingSummary
-} = require('../controllers/bookingController');
+const { body } = require('express-validator');
+const { searchOffers, getBookings, createBooking, getBooking, cancelBooking, getBookingSummary } = require('../controllers/bookingController');
 const { protect } = require('../middleware/auth');
+const { validate } = require('../utils/http');
+const { SEARCH_TYPES } = require('../services/searchService');
+
 const router = express.Router();
 router.use(protect);
-router.get('/search/flights', searchFlights);
-router.get('/search/hotels', searchHotels);
-router.get('/search/guides', searchGuides);
-router.get('/search/trains', searchTrains);
-router.get('/search/buses', searchBuses);
+router.get('/search/:kind', searchOffers);
 router.get('/summary', getBookingSummary);
-router.get('/', getBookings);
-router.post('/', createBooking);
+router.route('/').get(getBookings).post(validate([
+  body('type').isIn(SEARCH_TYPES).withMessage('Unknown booking type.'),
+  body('offerId').isString().notEmpty().withMessage('offerId is required.'),
+  body('params').isObject().withMessage('params must be the search that produced the offer.')
+]), createBooking);
 router.get('/:id', getBooking);
 router.put('/:id/cancel', cancelBooking);
+
 module.exports = router;

@@ -1,13 +1,14 @@
 {
   "name": "tripzy-backend",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Tripzy Travel Platform - Backend API",
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "dev": "node --watch src/server.js",
     "seed": "node src/utils/seed.js",
-    "test": "jest --runInBand"
+    "lint": "eslint .",
+    "test": "node --require ./tests/env.js --test --test-concurrency=1 \"tests/*.test.js\""
   },
   "dependencies": {
     "axios": "^1.6.0",
@@ -19,15 +20,23 @@
     "express-validator": "^7.0.1",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.0.3",
+    "mongoose": "^9.13.6",
     "morgan": "^1.10.0",
-    "node-cron": "^3.0.3",
-    "uuid": "^9.0.1",
+    "node-cron": "^4.6.0",
     "winston": "^3.11.0"
   },
   "devDependencies": {
-    "nodemon": "^3.0.2",
-    "jest": "^29.7.0",
-    "supertest": "^6.3.3"
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "expect": "^30.5.2",
+    "globals": "^17.15.1",
+    "mongodb-memory-server-core": "^12.1.0",
+    "supertest": "^7.3.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "overrides": {
+    "qs": "^6.17.0"
   }
 }

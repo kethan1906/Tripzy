@@ -41,17 +41,10 @@ const tripSchema = new mongoose.Schema({
     type: Date,
     required: [true, 'End date is required']
   },
-  duration: Number,  // Computed in days
+  duration: Number,  // days, set before saving
   budget: {
-    total: { type: Number, required: true, min: 0 },
-    currency: { type: String, default: 'USD' },
-    breakdown: {
-      transport: { type: Number, default: 0 },
-      accommodation: { type: Number, default: 0 },
-      food: { type: Number, default: 0 },
-      activities: { type: Number, default: 0 },
-      misc: { type: Number, default: 0 }
-    }
+    total: { type: Number, required: [true, 'Budget is required'], min: [0, 'Budget cannot be negative'] },
+    currency: { type: String, default: 'USD' }
   },
   interests: [{
     type: String,
@@ -67,31 +60,18 @@ const tripSchema = new mongoose.Schema({
     enum: ['planning', 'confirmed', 'ongoing', 'completed', 'cancelled'],
     default: 'planning'
   },
-  coverImage: String,
-  isPublic: { type: Boolean, default: false },
-  collaborators: [{
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    role: { type: String, enum: ['viewer', 'editor'], default: 'viewer' }
-  }],
-  tags: [String],
-  notes: String,
-  // Computed stats (updated by aggregation)
-  stats: {
-    totalSpent: { type: Number, default: 0 },
-    bookingsCount: { type: Number, default: 0 },
-    alertsCount: { type: Number, default: 0 }
-  }
+  notes: { type: String, maxlength: [2000, 'Notes cannot exceed 2000 characters'] }
 }, {
   timestamps: true
 });
 
-// Calculate duration before saving
-tripSchema.pre('save', function(next) {
-  if (this.startDate && this.endDate) {
-    const diff = this.endDate - this.startDate;
-    this.duration = Math.ceil(diff / (1000 * 60 * 60 * 24));
-  }
-  next();
+tripSchema.path('endDate').validate(function endsAfterStart(value) {
+  return !this.startDate || value >= this.startDate;
+}, 'End date cannot be before the start date');
+
+// Duration counts both the first and the last day.
+tripSchema.pre('save', function setDuration() {
+  this.duration = Math.round((this.endDate - this.startDate) / 86400000) + 1;
 });
 
 // Index for efficient queries
