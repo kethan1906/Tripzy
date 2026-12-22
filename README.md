@@ -269,6 +269,10 @@ These are **not implemented**.
 - Several currencies.
 - Live chat over WebSockets, and push notifications.
 
+## License
+
+[MIT](LICENSE)
+
 ## Author
 
 **M. Srinikethan**  
