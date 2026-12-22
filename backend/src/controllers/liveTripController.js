@@ -1,204 +1,112 @@
-/**
- * LiveTrip Controller - FULLY CONNECTED
- * Accepts steps built from itinerary with real coordinates
- * Tracks GPS, provides cab options, alerts
- */
+/** Live trips: step through an itinerary with progress, position and cab estimates. */
+
 const LiveTrip = require('../models/LiveTrip');
-const Itinerary = require('../models/Itinerary');
-const { Alert } = require('../models/ExpenseAlert');
-const logger = require('../utils/logger');
+const Trip = require('../models/Trip');
+const { getDestination } = require('../data/destinations');
+const { estimateCabs } = require('../services/cabService');
+const { haversineKm, zonedInstant, isoDate } = require('../utils/geo');
+const { HttpError, asyncHandler } = require('../utils/http');
+const { findOwnItinerary } = require('./itineraryController');
 
-const CAB_PROVIDERS = [
-  { provider: 'Uber', type: 'UberGo', pricePerKm: 12, icon: '🖤', color: '#000' },
-  { provider: 'Ola', type: 'Ola Mini', pricePerKm: 10, icon: '🟢', color: '#2ecc40' },
-  { provider: 'Rapido', type: 'Bike', pricePerKm: 5, icon: '🟡', color: '#f4c430' },
-  { provider: 'Auto', type: 'Auto-Rickshaw', pricePerKm: 8, icon: '🟠', color: '#ff851b' },
-];
+const HISTORY_LIMIT = 200;
+const MIN_MOVE_KM = 0.01;     // ignore GPS jitter below 10 m
 
-const calcDistance = (lat1, lng1, lat2, lng2) => {
-  const R = 6371;
-  const dLat = (lat2 - lat1) * Math.PI / 180;
-  const dLng = (lng2 - lng1) * Math.PI / 180;
-  const a = Math.sin(dLat/2)**2 + Math.cos(lat1 * Math.PI/180) * Math.cos(lat2 * Math.PI/180) * Math.sin(dLng/2)**2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+const findOwnLiveTrip = async (id, userId) => {
+  const liveTrip = await LiveTrip.findOne({ _id: id, user: userId });
+  if (!liveTrip) throw new HttpError(404, 'Live trip not found.');
+  return liveTrip;
 };
 
-// POST /api/livetrip/start
-const startLiveTrip = async (req, res, next) => {
-  try {
-    const { tripId, itineraryId, groupId, steps: customSteps } = req.body;
+const stepsFrom = (itinerary) => itinerary.days.flatMap((day) => {
+  const timeZone = getDestination(day.location)?.timezone || 'UTC';
+  return day.activities.map((activity) => ({
+    day: day.day, time: activity.time, scheduledTime: zonedInstant(isoDate(day.date), activity.time, timeZone),
+    title: activity.title, description: activity.description, city: day.location,
+    type: activity.category === 'food' ? 'meal' : 'activity',
+    location: activity.toObject().location, crowdLevel: activity.crowdLevel
+  }));
+}).map((step, order) => ({ ...step, order, status: order === 0 ? 'active' : 'upcoming' }));
 
-    // End existing active trips
-    await LiveTrip.updateMany({ user: req.user._id, status: 'active' }, { status: 'paused' });
+const pauseOthers = (userId, exceptId) => LiveTrip.updateMany(
+  { user: userId, status: 'active', _id: { $ne: exceptId } }, { status: 'paused' }
+);
 
-    let steps = [];
+const startLiveTrip = asyncHandler(async (req, res) => {
+  const itinerary = await findOwnItinerary(req.body.itineraryId, req.user._id);
+  const steps = stepsFrom(itinerary);
+  if (steps.length === 0) throw new HttpError(422, 'This itinerary has no activities.');
 
-    // Use custom steps passed from frontend (built from itinerary)
-    if (customSteps && customSteps.length > 0) {
-      steps = customSteps.map((s, i) => ({
-        order: s.order || i,
-        title: s.title || `Stop ${i + 1}`,
-        description: s.description || '',
-        type: s.type || 'activity',
-        location: s.location || {},
-        scheduledTime: s.scheduledTime ? new Date(s.scheduledTime) : null,
-        status: i === 0 ? 'active' : 'upcoming',
-        crowdLevel: s.crowdLevel || 'medium',
-        alerts: []
-      }));
-    } else if (itineraryId) {
-      // Build steps from itinerary in DB
-      const itinerary = await Itinerary.findById(itineraryId);
-      if (itinerary) {
-        itinerary.days.forEach((day, di) => {
-          day.activities?.forEach((activity, ai) => {
-            if (activity.location?.name) {
-              steps.push({
-                order: di * 100 + ai,
-                title: activity.title,
-                description: activity.description || '',
-                type: activity.category === 'food' ? 'meal' : 'activity',
-                location: {
-                  name: activity.location.name,
-                  address: activity.location.address || activity.location.name,
-                  coordinates: activity.location.coordinates || { lat: 0, lng: 0 }
-                },
-                scheduledTime: activity.time ? new Date(`${day.date?.toISOString?.()?.split('T')[0]}T${activity.time}`) : null,
-                status: steps.length === 0 ? 'active' : 'upcoming',
-                crowdLevel: activity.crowdLevel || 'medium',
-                alerts: []
-              });
-            }
-          });
-        });
-      }
-    }
+  const liveTrip = await LiveTrip.create({
+    user: req.user._id, trip: itinerary.trip, itinerary: itinerary._id, steps, stats: { startedAt: new Date() }
+  });
+  await pauseOthers(req.user._id, liveTrip._id);
+  if (itinerary.trip) await Trip.updateOne({ _id: itinerary.trip, user: req.user._id }, { status: 'ongoing' });
+  res.status(201).json({ success: true, liveTrip });
+});
 
-    // Fallback step
-    if (steps.length === 0) {
-      steps = [{
-        order: 0, title: 'Trip Started', description: 'Your journey begins',
-        type: 'departure', status: 'active', location: {}, scheduledTime: new Date(), alerts: []
-      }];
-    }
+const getActiveTrip = asyncHandler(async (req, res) => {
+  const liveTrip = await LiveTrip.findOne({ user: req.user._id, status: { $in: ['active', 'paused'] } })
+    .sort('status -updatedAt')   // "active" sorts before "paused"
+    .select('-locationHistory')
+    .populate('itinerary', 'title');
+  res.json({ success: true, liveTrip });
+});
 
-    // Mark first step as active
-    if (steps[0]) steps[0].status = 'active';
+/** Finish the current step as completed or skipped, then move to the next one. */
+const finishStep = (status) => asyncHandler(async (req, res) => {
+  const liveTrip = await findOwnLiveTrip(req.params.id, req.user._id);
+  if (liveTrip.status !== 'active') throw new HttpError(409, 'Resume the trip first.');
+  const index = Number(req.params.stepIndex);
+  if (index !== liveTrip.currentStepIndex) throw new HttpError(409, 'That is not the current stop.');
 
-    const liveTrip = await LiveTrip.create({
-      user: req.user._id,
-      trip: tripId || undefined,
-      itinerary: itineraryId || undefined,
-      group: groupId || undefined,
-      status: 'active',
-      currentStepIndex: 0,
-      steps,
-      stats: { startedAt: new Date() }
+  liveTrip.steps[index].status = status;
+  liveTrip.steps[index].actualTime = new Date();
+  liveTrip.stats.stepsCompleted = liveTrip.steps.filter((s) => s.status === 'completed').length;
+  const next = liveTrip.steps[index + 1];
+  if (next) {
+    next.status = 'active';
+    liveTrip.currentStepIndex = index + 1;
+  } else {
+    liveTrip.status = 'completed';
+    liveTrip.stats.completedAt = new Date();
+  }
+  await liveTrip.save();
+  if (!next && liveTrip.trip) await Trip.updateOne({ _id: liveTrip.trip, user: req.user._id }, { status: 'completed' });
+  res.json({ success: true, liveTrip, nextStep: next || null });
+});
+
+const updateLocation = asyncHandler(async (req, res) => {
+  const { lat, lng, accuracy } = req.body;
+  const liveTrip = await findOwnLiveTrip(req.params.id, req.user._id);
+  if (liveTrip.status !== 'active') throw new HttpError(409, 'Resume the trip first.');
+  const last = liveTrip.currentLocation;
+  const moved = last?.lat !== undefined ? haversineKm(last, { lat, lng }) : null;
+  if (moved === null || moved >= MIN_MOVE_KM) {
+    const point = { lat, lng, accuracy, timestamp: new Date() };
+    await LiveTrip.updateOne({ _id: liveTrip._id }, {
+      $set: { currentLocation: point },
+      $inc: { 'stats.totalDistance': moved || 0 },
+      $push: { locationHistory: { $each: [point], $slice: -HISTORY_LIMIT } }
     });
+  }
+  res.json({ success: true });
+});
 
-    logger.info(`LiveTrip started: ${liveTrip._id} with ${steps.length} steps`);
-    res.status(201).json({ success: true, liveTrip });
-  } catch (err) { next(err); }
-};
+const setStatus = (status) => asyncHandler(async (req, res) => {
+  const liveTrip = await findOwnLiveTrip(req.params.id, req.user._id);
+  if (liveTrip.status === 'completed') throw new HttpError(409, 'This trip has already ended.');
+  liveTrip.status = status;
+  if (status === 'completed') liveTrip.stats.completedAt = new Date();
+  await liveTrip.save();
+  if (status === 'active') await pauseOthers(req.user._id, liveTrip._id);
+  res.json({ success: true, liveTrip });
+});
 
-// GET /api/livetrip/active
-const getActiveTrip = async (req, res, next) => {
-  try {
-    const liveTrip = await LiveTrip.findOne({
-      user: req.user._id,
-      status: { $in: ['active', 'paused'] }
-    }).sort('-createdAt').populate('trip', 'title destinations').populate('itinerary', 'title params');
-    res.json({ success: true, liveTrip });
-  } catch (err) { next(err); }
-};
+const getTransportOptions = asyncHandler(async (req, res) => {
+  const [fromLat, fromLng, toLat, toLng] = ['fromLat', 'fromLng', 'toLat', 'toLng'].map((k) => parseFloat(req.query[k]));
+  if ([fromLat, fromLng, toLat, toLng].some(Number.isNaN)) throw new HttpError(400, 'fromLat, fromLng, toLat and toLng are required.');
+  await findOwnLiveTrip(req.params.id, req.user._id);
+  res.json({ success: true, ...estimateCabs({ lat: fromLat, lng: fromLng }, { lat: toLat, lng: toLng }) });
+});
 
-// PUT /api/livetrip/:id/step/:stepIndex/complete
-const completeStep = async (req, res, next) => {
-  try {
-    const { stepIndex } = req.params;
-    const { actualTime, notes } = req.body;
-    const liveTrip = await LiveTrip.findOne({ _id: req.params.id, user: req.user._id });
-    if (!liveTrip) return res.status(404).json({ error: 'Live trip not found.' });
-
-    const idx = parseInt(stepIndex);
-    const step = liveTrip.steps[idx];
-    if (!step) return res.status(404).json({ error: 'Step not found.' });
-
-    step.status = 'completed';
-    step.actualTime = actualTime ? new Date(actualTime) : new Date();
-    if (notes) step.notes = notes;
-
-    // Advance to next
-    const nextIdx = idx + 1;
-    if (nextIdx < liveTrip.steps.length) {
-      liveTrip.steps[nextIdx].status = 'active';
-      liveTrip.currentStepIndex = nextIdx;
-    } else {
-      liveTrip.status = 'completed';
-      liveTrip.stats.completedAt = new Date();
-    }
-
-    liveTrip.stats.stepsCompleted = liveTrip.steps.filter(s => s.status === 'completed').length;
-    await liveTrip.save();
-
-    res.json({ success: true, liveTrip, nextStep: liveTrip.steps[nextIdx] || null });
-  } catch (err) { next(err); }
-};
-
-// PUT /api/livetrip/:id/location
-const updateLocation = async (req, res, next) => {
-  try {
-    const { lat, lng, accuracy, speed } = req.body;
-    const point = { lat, lng, accuracy, speed, timestamp: new Date() };
-    const liveTrip = await LiveTrip.findOneAndUpdate(
-      { _id: req.params.id, user: req.user._id, status: 'active' },
-      {
-        $set: { currentLocation: point },
-        $push: { locationHistory: { $each: [point], $slice: -200 } }
-      },
-      { new: true }
-    );
-    if (!liveTrip) return res.status(404).json({ error: 'Active trip not found.' });
-    res.json({ success: true });
-  } catch (err) { next(err); }
-};
-
-// GET /api/livetrip/:id/transport-options
-const getTransportOptions = async (req, res, next) => {
-  try {
-    const { fromLat, fromLng, toLat, toLng } = req.query;
-    if (!fromLat || !fromLng || !toLat || !toLng) {
-      return res.status(400).json({ error: 'Coordinates required' });
-    }
-    const distance = calcDistance(parseFloat(fromLat), parseFloat(fromLng), parseFloat(toLat), parseFloat(toLng));
-    const cabOptions = CAB_PROVIDERS.map(cab => {
-      const price = Math.round(cab.pricePerKm * distance);
-      const etaMin = Math.ceil(distance / 30 * 60) + Math.floor(Math.random() * 5);
-      return { ...cab, price: Math.max(price, 30), currency: 'INR', eta: `${etaMin} mins`, available: true };
-    });
-
-    const recommend = distance < 1 ? 'walk' : distance < 5 ? 'metro' : distance < 15 ? 'cab' : 'train';
-
-    res.json({ success: true, cabOptions, distance: distance.toFixed(2), recommended: recommend });
-  } catch (err) { next(err); }
-};
-
-// PUT /api/livetrip/:id/:action (pause/resume/end)
-const updateTripStatus = async (req, res, next) => {
-  try {
-    const { action } = req.params;
-    const statusMap = { pause: 'paused', resume: 'active', end: 'completed' };
-    const newStatus = statusMap[action];
-    if (!newStatus) return res.status(400).json({ error: 'Invalid action.' });
-    const update = { status: newStatus };
-    if (action === 'end') update['stats.completedAt'] = new Date();
-    const liveTrip = await LiveTrip.findOneAndUpdate(
-      { _id: req.params.id, user: req.user._id },
-      { $set: update }, { new: true }
-    );
-    if (!liveTrip) return res.status(404).json({ error: 'Trip not found.' });
-    res.json({ success: true, liveTrip });
-  } catch (err) { next(err); }
-};
-
-module.exports = { startLiveTrip, getActiveTrip, completeStep, updateLocation, getTransportOptions, updateTripStatus };
+module.exports = { startLiveTrip, getActiveTrip, finishStep, updateLocation, setStatus, getTransportOptions };

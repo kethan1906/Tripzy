@@ -1,6 +1,5 @@
 /**
- * Expense Model
- * Track all trip-related expenses
+ * Expense and Alert models
  */
 
 const mongoose = require('mongoose');
@@ -15,7 +14,6 @@ const expenseSchema = new mongoose.Schema({
   trip: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Trip',
-    required: true,
     index: true
   },
   booking: {
@@ -35,28 +33,22 @@ const expenseSchema = new mongoose.Schema({
   amount: {
     type: Number,
     required: true,
-    min: 0
+    min: [0.01, 'Amount must be greater than zero']
   },
   currency: {
     type: String,
     default: 'USD'
   },
-  amountInUSD: Number,  // Normalized amount for budget comparison
   date: {
     type: Date,
     default: Date.now
   },
-  location: String,
   paymentMethod: {
     type: String,
     enum: ['cash', 'card', 'online', 'other'],
     default: 'card'
   },
-  receipt: String,  // URL to receipt image
-  notes: String,
-  isShared: { type: Boolean, default: false },
-  sharedWith: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-  splitAmount: Number
+  notes: String
 }, {
   timestamps: true
 });
@@ -97,27 +89,22 @@ const alertSchema = new mongoose.Schema({
     type: String,
     required: true
   },
-  location: {
-    name: String,
-    coordinates: {
-      lat: Number,
-      lng: Number
-    }
-  },
-  data: mongoose.Schema.Types.Mixed,  // Additional alert-specific data
   isRead: { type: Boolean, default: false },
-  isActionRequired: { type: Boolean, default: false },
   action: {
     label: String,
     url: String
   },
-  expiresAt: Date
+  dedupeKey: String   // set on generated alerts so they are created only once
 }, {
   timestamps: true
 });
 
 alertSchema.index({ user: 1, isRead: 1, createdAt: -1 });
 alertSchema.index({ trip: 1 });
+alertSchema.index(
+  { user: 1, dedupeKey: 1 },
+  { unique: true, partialFilterExpression: { dedupeKey: { $type: 'string' } } }
+);
 
 const Alert = mongoose.model('Alert', alertSchema);
 

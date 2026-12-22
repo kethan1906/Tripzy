@@ -1,15 +1,10 @@
-/**
- * Tripzy App - Main Router (Extended with all new features)
- */
-import { Routes, Route, Navigate } from 'react-router-dom'
-import { useEffect } from 'react'
+import { lazy, Suspense } from 'react'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import useAuthStore from './store/authStore'
-
-import DashboardLayout from './components/common/DashboardLayout'
-import AuthLayout from './components/auth/AuthLayout'
-
-import LoginPage from './pages/LoginPage'
-import RegisterPage from './pages/RegisterPage'
+import AppLayout from './components/layout/AppLayout'
+import { Loading } from './components/ui'
+import LandingPage from './pages/LandingPage'
+import { LoginPage, RegisterPage } from './pages/AuthPages'
 import DashboardPage from './pages/DashboardPage'
 import TripsPage from './pages/TripsPage'
 import TripDetailPage from './pages/TripDetailPage'
@@ -17,53 +12,52 @@ import BookingPage from './pages/BookingPage'
 import ItineraryPage from './pages/ItineraryPage'
 import ExpensesPage from './pages/ExpensesPage'
 import AlertsPage from './pages/AlertsPage'
-import MapPage from './pages/MapPage'
-import ProfilePage from './pages/ProfilePage'
-import LandingPage from './pages/LandingPage'
-import LiveTripPage from './pages/LiveTripPage'
-import GroupPage from './pages/GroupPage'
+import GroupsPage from './pages/GroupsPage'
 import GroupDetailPage from './pages/GroupDetailPage'
-import OfflinePage from './pages/OfflinePage'
+import ProfilePage from './pages/ProfilePage'
+import NotFoundPage from './pages/NotFoundPage'
 
-const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated } = useAuthStore()
-  if (!isAuthenticated) return <Navigate to="/login" replace />
-  return children
+// The map library is only downloaded by the pages that show a map.
+const MapPage = lazy(() => import('./pages/MapPage'))
+const LiveTripPage = lazy(() => import('./pages/LiveTripPage'))
+
+function RequireAuth() {
+  const token = useAuthStore((s) => s.token)
+  const location = useLocation()
+  return token ? <AppLayout /> : <Navigate to="/login" replace state={{ from: location.pathname }} />
 }
 
-const PublicRoute = ({ children }) => {
-  const { isAuthenticated } = useAuthStore()
-  if (isAuthenticated) return <Navigate to="/dashboard" replace />
-  return children
+function GuestOnly() {
+  const token = useAuthStore((s) => s.token)
+  const location = useLocation()
+  return token ? <Navigate to={location.state?.from || '/dashboard'} replace /> : <Outlet />
 }
 
 export default function App() {
-  const { initAuth } = useAuthStore()
-  useEffect(() => { initAuth() }, [initAuth])
-
   return (
-    <Routes>
-      <Route path="/" element={<LandingPage />} />
-      <Route path="/offline" element={<OfflinePage />} />
-      <Route path="/login" element={<PublicRoute><AuthLayout><LoginPage /></AuthLayout></PublicRoute>} />
-      <Route path="/register" element={<PublicRoute><AuthLayout><RegisterPage /></AuthLayout></PublicRoute>} />
-
-      <Route path="/" element={<ProtectedRoute><DashboardLayout /></ProtectedRoute>}>
-        <Route path="dashboard" element={<DashboardPage />} />
-        <Route path="trips" element={<TripsPage />} />
-        <Route path="trips/:id" element={<TripDetailPage />} />
-        <Route path="booking" element={<BookingPage />} />
-        <Route path="itinerary/:tripId?" element={<ItineraryPage />} />
-        <Route path="expenses/:tripId?" element={<ExpensesPage />} />
-        <Route path="alerts" element={<AlertsPage />} />
-        <Route path="map" element={<MapPage />} />
-        <Route path="live-trip/:liveTripId?" element={<LiveTripPage />} />
-        <Route path="groups" element={<GroupPage />} />
-        <Route path="groups/:id" element={<GroupDetailPage />} />
-        <Route path="profile" element={<ProfilePage />} />
-      </Route>
-
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<Loading />}>
+      <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route element={<GuestOnly />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+        </Route>
+        <Route element={<RequireAuth />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/trips" element={<TripsPage />} />
+          <Route path="/trips/:id" element={<TripDetailPage />} />
+          <Route path="/booking" element={<BookingPage />} />
+          <Route path="/itinerary/:id?" element={<ItineraryPage />} />
+          <Route path="/live-trip" element={<LiveTripPage />} />
+          <Route path="/map" element={<MapPage />} />
+          <Route path="/expenses/:tripId?" element={<ExpensesPage />} />
+          <Route path="/groups" element={<GroupsPage />} />
+          <Route path="/groups/:id" element={<GroupDetailPage />} />
+          <Route path="/alerts" element={<AlertsPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+        </Route>
+        <Route path="*" element={<NotFoundPage />} />
+      </Routes>
+    </Suspense>
   )
 }

@@ -1,63 +1,41 @@
-/**
- * Zustand Auth Store
- */
+/** Signed-in user and token, kept in localStorage between visits. */
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import api from '../services/api'
+import { authAPI, setSessionExpiredHandler, setToken } from '../services/api'
+import { queryClient } from '../services/queryClient'
+import { clearOfflineCache } from '../utils/offlineCache'
 
-const useAuthStore = create(
-  persist(
-    (set, get) => ({
+const useAuthStore = create(persist(
+  (set) => {
+    const signIn = async (request) => {
+      const { data } = await request
+      setToken(data.token)
+      set({ user: data.user, token: data.token })
+    }
+    return {
       user: null,
       token: null,
-      isAuthenticated: false,
-      isLoading: false,
-
-      login: async (email, password) => {
-        set({ isLoading: true })
-        try {
-          const res = await api.post('/auth/login', { email, password })
-          const { token, user } = res.data
-          api.defaults.headers.common['Authorization'] = `Bearer ${token}`
-          set({ user, token, isAuthenticated: true, isLoading: false })
-          return { success: true }
-        } catch (err) {
-          set({ isLoading: false })
-          return { success: false, error: err.response?.data?.error || 'Login failed' }
-        }
-      },
-
-      register: async (name, email, password) => {
-        set({ isLoading: true })
-        try {
-          const res = await api.post('/auth/register', { name, email, password })
-          const { token, user } = res.data
-          api.defaults.headers.common['Authorization'] = `Bearer ${token}`
-          set({ user, token, isAuthenticated: true, isLoading: false })
-          return { success: true }
-        } catch (err) {
-          set({ isLoading: false })
-          return { success: false, error: err.response?.data?.error || 'Registration failed' }
-        }
-      },
-
+      login: (email, password) => signIn(authAPI.login({ email, password })),
+      register: (name, email, password) => signIn(authAPI.register({ name, email, password })),
+      setUser: (user) => set({ user }),
+      /** Also drops everything cached for this user, so the next person on the device cannot see it. */
       logout: () => {
-        delete api.defaults.headers.common['Authorization']
-        set({ user: null, token: null, isAuthenticated: false })
+        setToken(null)
+        set({ user: null, token: null })
+        queryClient.clear()
+        clearOfflineCache()
       },
-
-      updateUser: (userData) => set({ user: { ...get().user, ...userData } }),
-
-      initAuth: () => {
-        const { token } = get()
-        if (token) api.defaults.headers.common['Authorization'] = `Bearer ${token}`
-      },
-    }),
-    {
-      name: 'tripzy-auth',
-      partialize: (s) => ({ token: s.token, user: s.user, isAuthenticated: s.isAuthenticated }),
     }
-  )
-)
+  },
+  {
+    name: 'tripzy-session',
+    partialize: ({ user, token }) => ({ user, token }),
+    onRehydrateStorage: () => (state) => setToken(state?.token),
+  }
+))
+
+setSessionExpiredHandler(() => {
+  if (useAuthStore.getState().token) useAuthStore.getState().logout()
+})
 
 export default useAuthStore

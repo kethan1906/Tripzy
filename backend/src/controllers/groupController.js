@@ -1,169 +1,189 @@
-/**
- * Group Controller
- * Handles group travel: shared itinerary, expense splitting, voting
- */
+/** Group travel: members, shared plan, polls, split expenses and chat. */
+
 const Group = require('../models/Group');
-const logger = require('../utils/logger');
+const { splitEqually, summariseDebts } = require('../services/splitService');
+const { HttpError, asyncHandler } = require('../utils/http');
+const { findOwnTrip } = require('./tripController');
+const { findOwnItinerary } = require('./itineraryController');
 
-// GET /api/groups
-const getGroups = async (req, res, next) => {
-  try {
-    const groups = await Group.find({ 'members.user': req.user._id, 'members.status': 'active' })
-      .populate('members.user', 'name email avatar')
-      .populate('trip', 'title startDate endDate')
-      .sort('-createdAt');
-    res.json({ success: true, groups });
-  } catch (err) { next(err); }
+const MAX_MESSAGES = 500;
+const same = (a, b) => String(a) === String(b);
+const activeMembers = (group) => group.members.filter((m) => m.status === 'active');
+const ownerOf = (group) => group.members.find((m) => m.role === 'owner').user;
+
+/** Load a group the user is an active member of, or fail with 404. */
+const findGroup = async (id, userId) => {
+  const group = await Group.findOne({ _id: id, members: { $elemMatch: { user: userId, status: 'active' } } });
+  if (!group) throw new HttpError(404, 'Group not found.');
+  return group;
 };
 
-// POST /api/groups
-const createGroup = async (req, res, next) => {
-  try {
-    const { name, description, tripId, memberEmails } = req.body;
-    const group = await Group.create({
-      name, description,
-      trip: tripId,
-      members: [{ user: req.user._id, role: 'owner', status: 'active' }]
-    });
-    logger.info(`Group created: ${group._id}`);
-    res.status(201).json({ success: true, group });
-  } catch (err) { next(err); }
+const requireOwner = (group, userId) => {
+  if (!same(ownerOf(group), userId)) throw new HttpError(403, 'Only the group owner can do that.');
 };
 
-// GET /api/groups/:id
-const getGroup = async (req, res, next) => {
-  try {
-    const group = await Group.findOne({
-      _id: req.params.id,
-      'members.user': req.user._id
-    })
-      .populate('members.user', 'name email avatar')
-      .populate('trip', 'title startDate endDate destinations budget')
-      .populate('itinerary');
-    if (!group) return res.status(404).json({ error: 'Group not found.' });
-    res.json({ success: true, group });
-  } catch (err) { next(err); }
+/** Check that a trip and itinerary belong to the user before sharing them with a group. */
+const sharedPlan = async ({ tripId, itineraryId }, userId) => ({
+  ...(tripId !== undefined && { trip: tripId ? (await findOwnTrip(tripId, userId))._id : undefined }),
+  ...(itineraryId !== undefined && { itinerary: itineraryId ? (await findOwnItinerary(itineraryId, userId))._id : undefined })
+});
+
+const getGroups = asyncHandler(async (req, res) => {
+  const groups = await Group.find({ members: { $elemMatch: { user: req.user._id, status: 'active' } } })
+    .select('name description inviteCode members trip createdAt')
+    .populate('members.user', 'name').populate('trip', 'title startDate endDate').sort('-createdAt');
+  res.json({ success: true, groups });
+});
+
+const createGroup = asyncHandler(async (req, res) => {
+  const { name, description } = req.body;
+  const group = await Group.create({
+    name, description, ...(await sharedPlan(req.body, req.user._id)), members: [{ user: req.user._id, role: 'owner' }]
+  });
+  res.status(201).json({ success: true, group });
+});
+
+const getGroup = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  await group.populate([
+    { path: 'members.user', select: 'name' }, { path: 'trip', select: 'title startDate endDate destinations' },
+    { path: 'itinerary', select: 'title days summary' }, { path: 'groupExpenses.paidBy', select: 'name' },
+    { path: 'groupExpenses.splits.user', select: 'name' }, { path: 'chatMessages.user', select: 'name' }
+  ]);
+  res.json({ success: true, group });
+});
+
+/** PUT /api/groups/:id: the owner edits details or shares a trip and itinerary. */
+const updateGroup = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  requireOwner(group, req.user._id);
+  const { name, description } = req.body;
+  group.set({ ...(name !== undefined && { name }), ...(description !== undefined && { description }), ...(await sharedPlan(req.body, req.user._id)) });
+  await group.save();
+  res.json({ success: true, group });
+});
+
+const deleteGroup = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  requireOwner(group, req.user._id);
+  await group.deleteOne();
+  res.json({ success: true });
+});
+
+const joinByCode = asyncHandler(async (req, res) => {
+  const group = await Group.findOne({ inviteCode: req.params.code.toUpperCase() });
+  if (!group) throw new HttpError(404, 'Invalid invite code.');
+  const existing = group.members.find((m) => same(m.user, req.user._id));
+  if (existing?.status === 'active') throw new HttpError(409, 'You are already in this group.');
+  if (existing) existing.status = 'active';
+  else group.members.push({ user: req.user._id });
+  await group.save();
+  res.json({ success: true, group: { _id: group._id, name: group.name } });
+});
+
+const leaveGroup = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  if (same(ownerOf(group), req.user._id)) throw new HttpError(409, 'The owner cannot leave. Delete the group instead.');
+  if (Math.abs(summariseDebts(group.groupExpenses).balances[req.user._id] || 0) >= 0.01) throw new HttpError(409, 'Settle your balance before leaving.');
+  group.members.find((m) => same(m.user, req.user._id)).status = 'left';
+  await group.save();
+  res.json({ success: true });
+});
+
+const createPoll = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  const { question, options, allowMultiple } = req.body;
+  group.polls.push({ question, options: options.map((label) => ({ label })), allowMultiple, createdBy: req.user._id });
+  await group.save();
+  res.status(201).json({ success: true, poll: group.polls.at(-1) });
+});
+
+const findPoll = (group, pollId) => {
+  const poll = group.polls.id(pollId);
+  if (!poll) throw new HttpError(404, 'Poll not found.');
+  if (!poll.isOpen) throw new HttpError(409, 'This poll is closed.');
+  return poll;
 };
 
-// POST /api/groups/join/:code
-const joinByCode = async (req, res, next) => {
-  try {
-    const group = await Group.findOne({ inviteCode: req.params.code.toUpperCase() });
-    if (!group) return res.status(404).json({ error: 'Invalid invite code.' });
+/** Vote for an option. Voting again for the same option takes the vote back. */
+const vote = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  const poll = findPoll(group, req.params.pollId);
+  const option = poll.options.id(req.body.optionId);
+  if (!option) throw new HttpError(404, 'Option not found.');
+  const hadVoted = option.votes.some((v) => same(v, req.user._id));
+  (poll.allowMultiple ? [option] : poll.options).forEach((o) => o.votes.pull(req.user._id));
+  if (!hadVoted) option.votes.push(req.user._id);
+  await group.save();
+  res.json({ success: true, poll });
+});
 
-    const alreadyMember = group.members.find(m => m.user.toString() === req.user._id.toString());
-    if (alreadyMember) return res.status(409).json({ error: 'Already a member.' });
+const closePoll = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  const poll = findPoll(group, req.params.pollId);
+  if (!same(poll.createdBy, req.user._id)) requireOwner(group, req.user._id);
+  poll.isOpen = false;
+  await group.save();
+  res.json({ success: true, poll });
+});
 
-    group.members.push({ user: req.user._id, role: 'member', status: 'active' });
-    await group.save();
-    res.json({ success: true, group: { _id: group._id, name: group.name, inviteCode: group.inviteCode } });
-  } catch (err) { next(err); }
-};
+const addGroupExpense = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  const { title, amount, category } = req.body;
+  const memberIds = activeMembers(group).map((m) => String(m.user));
+  const splitBetween = [...new Set(req.body.splitBetween || memberIds)];
+  if (splitBetween.length === 0 || splitBetween.some((id) => !memberIds.includes(id))) {
+    throw new HttpError(400, 'Choose at least one active member to split with.');
+  }
+  const shares = splitEqually(amount, splitBetween.length);
+  group.groupExpenses.push({
+    title, amount, category, paidBy: req.user._id,
+    splits: splitBetween.map((user, i) => ({ user, amount: shares[i], settled: same(user, req.user._id) }))
+  });
+  await group.save();
+  res.status(201).json({ success: true, expense: group.groupExpenses.at(-1) });
+});
 
-// POST /api/groups/:id/polls
-const createPoll = async (req, res, next) => {
-  try {
-    const { question, options, deadline, allowMultiple } = req.body;
-    const group = await Group.findOneAndUpdate(
-      { _id: req.params.id, 'members.user': req.user._id },
-      { $push: { polls: { question, options: options.map(o => ({ label: o.label, description: o.description, votes: [] })), createdBy: req.user._id, deadline, allowMultiple } } },
-      { new: true }
-    );
-    if (!group) return res.status(404).json({ error: 'Group not found.' });
-    res.json({ success: true, polls: group.polls });
-  } catch (err) { next(err); }
-};
+const getBalances = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  await group.populate('members.user', 'name');
+  const names = new Map(group.members.map((m) => [String(m.user._id), m.user.name]));
+  const { balances, debts } = summariseDebts(group.groupExpenses);
+  res.json({
+    success: true,
+    totalGroupSpend: group.groupExpenses.reduce((sum, e) => sum + e.amount, 0),
+    balances: [...names].map(([user, name]) => ({ user, name, amount: balances[user] || 0 })),
+    debts: debts.map((d) => ({ ...d, fromName: names.get(d.from), toName: names.get(d.to) }))
+  });
+});
 
-// POST /api/groups/:id/polls/:pollId/vote
-const vote = async (req, res, next) => {
-  try {
-    const { optionId } = req.body;
-    const group = await Group.findOne({ _id: req.params.id, 'members.user': req.user._id });
-    if (!group) return res.status(404).json({ error: 'Group not found.' });
-
-    const poll = group.polls.id(req.params.pollId);
-    if (!poll || !poll.isOpen) return res.status(400).json({ error: 'Poll not found or closed.' });
-
-    // Remove previous vote if single choice
-    if (!poll.allowMultiple) {
-      poll.options.forEach(opt => {
-        opt.votes = opt.votes.filter(v => v.toString() !== req.user._id.toString());
-      });
+/** POST /api/groups/:id/settle { memberId }: mark everything between you and that member as paid. */
+const settleUp = asyncHandler(async (req, res) => {
+  const group = await findGroup(req.params.id, req.user._id);
+  const { memberId } = req.body;
+  let settled = 0;
+  group.groupExpenses.forEach((expense) => expense.splits.forEach((split) => {
+    const between = (same(expense.paidBy, req.user._id) && same(split.user, memberId)) ||
+      (same(expense.paidBy, memberId) && same(split.user, req.user._id));
+    if (between && !split.settled) {
+      split.settled = true;
+      settled += 1;
     }
+  }));
+  if (settled === 0) throw new HttpError(409, 'There is nothing to settle with that member.');
+  await group.save();
+  res.json({ success: true, settled });
+});
 
-    const option = poll.options.id(optionId);
-    if (!option) return res.status(404).json({ error: 'Option not found.' });
-    if (!option.votes.includes(req.user._id)) option.votes.push(req.user._id);
+const sendMessage = asyncHandler(async (req, res) => {
+  const { _id } = await findGroup(req.params.id, req.user._id);
+  await Group.updateOne({ _id }, {
+    $push: { chatMessages: { $each: [{ user: req.user._id, message: req.body.message }], $slice: -MAX_MESSAGES } }
+  });
+  res.status(201).json({ success: true });
+});
 
-    await group.save();
-    res.json({ success: true, poll });
-  } catch (err) { next(err); }
+module.exports = {
+  getGroups, createGroup, getGroup, updateGroup, deleteGroup, joinByCode, leaveGroup, createPoll, vote, closePoll,
+  addGroupExpense, getBalances, settleUp, sendMessage
 };
-
-// POST /api/groups/:id/expenses
-const addGroupExpense = async (req, res, next) => {
-  try {
-    const { title, amount, currency, splitBetween, splitType, category } = req.body;
-    const group = await Group.findOne({ _id: req.params.id, 'members.user': req.user._id });
-    if (!group) return res.status(404).json({ error: 'Group not found.' });
-
-    const membersToSplit = splitBetween || group.members.filter(m => m.status === 'active').map(m => m.user);
-    const splitAmount = amount / membersToSplit.length;
-
-    const expense = {
-      title, amount, currency: currency || 'USD',
-      paidBy: req.user._id,
-      splitBetween: membersToSplit,
-      splitType: splitType || 'equal',
-      splits: membersToSplit.map(userId => ({ user: userId, amount: splitAmount, settled: userId.toString() === req.user._id.toString() })),
-      category,
-      date: new Date()
-    };
-
-    group.groupExpenses.push(expense);
-    await group.save();
-    res.status(201).json({ success: true, expense: group.groupExpenses[group.groupExpenses.length - 1] });
-  } catch (err) { next(err); }
-};
-
-// GET /api/groups/:id/balances
-const getBalances = async (req, res, next) => {
-  try {
-    const group = await Group.findOne({ _id: req.params.id, 'members.user': req.user._id })
-      .populate('groupExpenses.paidBy', 'name')
-      .populate('groupExpenses.splits.user', 'name');
-    if (!group) return res.status(404).json({ error: 'Group not found.' });
-
-    // Calculate net balances (who owes whom)
-    const balances = {};
-    group.members.forEach(m => { balances[m.user.toString()] = 0; });
-
-    group.groupExpenses.forEach(expense => {
-      expense.splits.forEach(split => {
-        if (!split.settled && split.user._id.toString() !== expense.paidBy._id.toString()) {
-          balances[expense.paidBy._id.toString()] = (balances[expense.paidBy._id.toString()] || 0) + split.amount;
-          balances[split.user._id.toString()] = (balances[split.user._id.toString()] || 0) - split.amount;
-        }
-      });
-    });
-
-    res.json({ success: true, balances, totalGroupSpend: group.groupExpenses.reduce((s, e) => s + e.amount, 0) });
-  } catch (err) { next(err); }
-};
-
-// POST /api/groups/:id/messages
-const sendMessage = async (req, res, next) => {
-  try {
-    const { message, type } = req.body;
-    const group = await Group.findOneAndUpdate(
-      { _id: req.params.id, 'members.user': req.user._id },
-      { $push: { chatMessages: { user: req.user._id, message, type: type || 'text', timestamp: new Date() } } },
-      { new: true }
-    );
-    if (!group) return res.status(404).json({ error: 'Group not found.' });
-    const newMsg = group.chatMessages[group.chatMessages.length - 1];
-    res.status(201).json({ success: true, message: newMsg });
-  } catch (err) { next(err); }
-};
-
-module.exports = { getGroups, createGroup, getGroup, joinByCode, createPoll, vote, addGroupExpense, getBalances, sendMessage };

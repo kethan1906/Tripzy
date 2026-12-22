@@ -1,12 +1,13 @@
 const express = require('express');
-const { getExpenses, createExpense, updateExpense, deleteExpense, getBudgetAnalysis } = require('../controllers/expenseAlertController');
+const { getExpenses, createExpense, updateExpense, deleteExpense, getBudgetAnalysis } = require('../controllers/expenseController');
 const { protect } = require('../middleware/auth');
+
 const router = express.Router();
 router.use(protect);
-router.get('/all', (req, res, next) => { req.params.tripId = 'all'; next(); }, getExpenses);
+router.get('/all', getExpenses);
 router.get('/:tripId', getExpenses);
 router.get('/:tripId/analysis', getBudgetAnalysis);
 router.post('/', createExpense);
-router.put('/:id', updateExpense);
-router.delete('/:id', deleteExpense);
+router.route('/:id').put(updateExpense).delete(deleteExpense);
+
 module.exports = router;

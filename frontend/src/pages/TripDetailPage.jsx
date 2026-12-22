@@ -1,104 +1,103 @@
-import { useParams, Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { motion } from 'framer-motion'
-import { Calendar, DollarSign, MapPin, Tag, ArrowLeft, Plane, Hotel, Zap } from 'lucide-react'
-import { format } from 'date-fns'
-import { tripsAPI, bookingsAPI, itineraryAPI } from '../services/api'
-import clsx from 'clsx'
+import { Pencil } from 'lucide-react'
+import { bookingsAPI, expensesAPI, itineraryAPI, tripsAPI, weatherAPI } from '../services/api'
+import { Button, Empty, Kpi, PageHeader, Panel, QueryState, StatusBadge } from '../components/ui'
+import BookingList from '../components/booking/BookingList'
+import BudgetMeter from '../components/ui/BudgetMeter'
+import TripFormModal from '../components/trips/TripFormModal'
+import { daysUntil, errorMessage, formatDay, formatRange, money, plural } from '../utils/format'
+
+const FORECAST_REACH = 14
+
+function TripForecast({ trip }) {
+  const city = trip.destinations?.[0]?.name
+  const inReach = city && daysUntil(trip.endDate) >= 0 && daysUntil(trip.startDate) < FORECAST_REACH
+  const forecast = useQuery({
+    queryKey: ['forecast', city], queryFn: () => weatherAPI.getForecast({ city, days: FORECAST_REACH }), enabled: Boolean(inReach), staleTime: 600_000,
+  })
+  if (!inReach) return <p className="soft">The forecast appears here two weeks before you leave.</p>
+  if (forecast.isPending) return <p className="soft">Checking the forecast...</p>
+  if (forecast.isError) return <p className="soft">{errorMessage(forecast.error)}</p>
+  const days = forecast.data.data.forecast.filter((d) => d.date >= trip.startDate.slice(0, 10) && d.date <= trip.endDate.slice(0, 10))
+  if (days.length === 0) return <p className="soft">No forecast for these dates yet.</p>
+  return (
+    <ul className="m-0 grid list-none gap-2 p-0">
+      {days.map((d) => (
+        <li key={d.date} className="flex flex-wrap justify-between gap-x-4">
+          <strong>{formatDay(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}</strong>
+          <span>{d.description}, {d.temperature.min} to {d.temperature.max}&deg;C, {d.precipitation}% rain chance</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
 
 export default function TripDetailPage() {
   const { id } = useParams()
-  const { data: tripData, isLoading } = useQuery({ queryKey: ['trip', id], queryFn: () => tripsAPI.getOne(id) })
-  const { data: bookingsData } = useQuery({ queryKey: ['bookings', id], queryFn: () => bookingsAPI.getAll({ tripId: id }) })
-  const { data: statsData } = useQuery({ queryKey: ['trip-stats', id], queryFn: () => tripsAPI.getStats(id) })
-
-  const trip = tripData?.data?.trip
-  const bookings = bookingsData?.data?.bookings || []
-  const stats = statsData?.data?.stats
-
-  if (isLoading) return <div className="space-y-4">{[...Array(4)].map((_,i) => <div key={i} className="skeleton h-32 rounded-2xl" />)}</div>
-  if (!trip) return <div className="card p-10 text-center text-slate-400">Trip not found</div>
-
-  const statusColor = { planning:'bg-slate-600/30 text-slate-300', confirmed:'badge-info', ongoing:'badge-low', completed:'bg-purple-500/15 text-purple-400' }
+  const navigate = useNavigate()
+  const [editing, setEditing] = useState(false)
+  const trip = useQuery({ queryKey: ['trip', id], queryFn: () => tripsAPI.getOne(id) })
+  const bookings = useQuery({ queryKey: ['bookings', id], queryFn: () => bookingsAPI.getAll({ tripId: id, limit: 100 }) })
+  const analysis = useQuery({ queryKey: ['expenses', id, 'analysis'], queryFn: () => expensesAPI.getAnalysis(id) })
+  const plans = useQuery({ queryKey: ['itineraries'], queryFn: itineraryAPI.getAll })
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex items-center gap-3">
-        <Link to="/trips" className="btn-ghost p-2"><ArrowLeft className="w-5 h-5" /></Link>
-        <div className="flex-1">
-          <div className="flex items-center gap-3">
-            <h1 className="page-title mb-0">{trip.title}</h1>
-            <span className={clsx('badge', statusColor[trip.status])}>{trip.status}</span>
+    <QueryState query={trip}>
+      {({ trip: t }) => (
+        <>
+          <PageHeader title={t.title} intro={`${t.destinations?.[0]?.name || 'No destination'}, ${formatRange(t.startDate, t.endDate)}`}>
+            <StatusBadge status={t.status} />
+            <Button onClick={() => setEditing(true)}><Pencil size={16} aria-hidden /> Edit</Button>
+          </PageHeader>
+          <section aria-label="Overview" className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            <Kpi label="Length" value={t.duration} note={t.duration === 1 ? 'day' : 'days'} />
+            <Kpi label="Budget" value={money(t.budget.total)} note={`${t.travelStyle} style`} />
+            <Kpi label="Spent" value={analysis.data ? money(Math.round(analysis.data.data.analysis.totalSpent)) : '-'} />
+            <Kpi label="Bookings" value={bookings.data ? bookings.data.data.bookings.filter((b) => b.status === 'confirmed').length : '-'} />
+          </section>
+          <div className="grid items-start gap-6 lg:grid-cols-2">
+            <Panel title="Itinerary">
+              <QueryState query={plans}>
+                {({ itineraries }) => {
+                  const plan = itineraries.find((i) => i.trip?._id === id)      // newest first
+                  if (!plan) {
+                    return (
+                      <Empty title="No plan yet">
+                        <Button variant="primary" onClick={() => navigate('/itinerary', { state: { planTrip: t } })}>Generate itinerary</Button>
+                      </Empty>
+                    )
+                  }
+                  return (
+                    <div className="grid gap-3">
+                      <p><strong>{plan.title}</strong>, about {money(plan.summary.totalEstimatedCost)}</p>
+                      <ol className="m-0 grid list-none gap-1.5 p-0">
+                        {plan.days.map((d) => <li key={d.day}><span className="tag mr-2 font-bold">Day {d.day}</span>{d.theme}</li>)}
+                      </ol>
+                      <Link to={`/itinerary/${plan._id}`} className="btn btn-primary justify-self-start">Open itinerary</Link>
+                    </div>
+                  )
+                }}
+              </QueryState>
+            </Panel>
+            <Panel title="Budget" actions={<Link to={`/expenses/${id}`} className="link">Expenses</Link>}>
+              <QueryState query={analysis}>{(data) => <BudgetMeter analysis={data.analysis} />}</QueryState>
+            </Panel>
+            <Panel title="Weather for the trip"><TripForecast trip={t} /></Panel>
+            <Panel title="Bookings" actions={<Link to="/booking" state={{ tripId: id }} className="link">Book something</Link>}>
+              <QueryState query={bookings}>{(data) => (data.bookings.length ? <BookingList bookings={data.bookings} /> : <p className="soft italic">No bookings for this trip.</p>)}</QueryState>
+            </Panel>
+            {(t.notes || t.interests.length > 0) && (
+              <Panel title="Notes">
+                {t.notes && <p className="whitespace-pre-wrap">{t.notes}</p>}
+                {t.interests.length > 0 && <div className="mt-3 flex flex-wrap gap-2" aria-label={plural(t.interests.length, 'interest')}>{t.interests.map((i) => <span key={i} className="tag">{i}</span>)}</div>}
+              </Panel>
+            )}
           </div>
-          <p className="text-slate-400 text-sm mt-0.5">{trip.destinations?.[0]?.name} • {trip.duration} days</p>
-        </div>
-        <Link to="/itinerary" className="btn-primary flex items-center gap-2 text-sm py-2">
-          <Zap className="w-4 h-4" /> Generate Itinerary
-        </Link>
-      </div>
-
-      {/* Overview */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        {[
-          { label: 'Start Date', value: trip.startDate ? format(new Date(trip.startDate), 'MMM d, yyyy') : '—', icon: Calendar, color: 'text-sky-400' },
-          { label: 'Duration', value: `${trip.duration || 0} days`, icon: Calendar, color: 'text-purple-400' },
-          { label: 'Budget', value: `$${trip.budget?.total?.toLocaleString()}`, icon: DollarSign, color: 'text-emerald-400' },
-          { label: 'Spent', value: stats ? `$${stats.totalSpent?.toFixed(0)}` : '—', icon: DollarSign, color: 'text-amber-400' },
-        ].map(({ label, value, icon: Icon, color }) => (
-          <div key={label} className="stat-card">
-            <Icon className={`w-5 h-5 ${color}`} />
-            <div className="text-xl font-bold text-white">{value}</div>
-            <div className="text-xs text-slate-400">{label}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Details */}
-        <div className="card p-5 space-y-4">
-          <h3 className="section-title">Trip Details</h3>
-          {trip.description && <p className="text-slate-400 text-sm">{trip.description}</p>}
-          <div className="space-y-2">
-            <div className="flex items-center gap-2 text-sm"><MapPin className="w-4 h-4 text-sky-400" /><span className="text-slate-300">{trip.destinations?.map(d => d.name).join(', ') || 'No destinations'}</span></div>
-            <div className="flex items-center gap-2 text-sm"><Calendar className="w-4 h-4 text-sky-400" /><span className="text-slate-300">{trip.startDate ? format(new Date(trip.startDate),'MMM d') : '—'} – {trip.endDate ? format(new Date(trip.endDate),'MMM d, yyyy') : '—'}</span></div>
-            <div className="flex items-center gap-2 text-sm"><DollarSign className="w-4 h-4 text-sky-400" /><span className="text-slate-300">${trip.budget?.total?.toLocaleString()} • {trip.travelStyle}</span></div>
-          </div>
-          {trip.interests?.length > 0 && (
-            <div><p className="text-xs text-slate-400 mb-2">Interests</p>
-              <div className="flex flex-wrap gap-1.5">{trip.interests.map(i => <span key={i} className="badge badge-info text-xs capitalize">{i}</span>)}</div>
-            </div>
-          )}
-          {trip.notes && <div className="bg-slate-700/30 rounded-xl p-3"><p className="text-xs text-slate-400 mb-1">Notes</p><p className="text-sm text-slate-300">{trip.notes}</p></div>}
-        </div>
-
-        {/* Bookings */}
-        <div className="card p-5">
-          <h3 className="section-title">Bookings ({bookings.length})</h3>
-          {bookings.length === 0 ? (
-            <div className="text-center py-8 text-slate-500">
-              <Plane className="w-8 h-8 mx-auto mb-2 opacity-30" />
-              <p className="text-sm mb-3">No bookings yet</p>
-              <Link to="/bookings" className="text-sky-400 text-sm hover:underline">Book flights & hotels →</Link>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {bookings.map(b => (
-                <div key={b._id} className="flex items-center gap-3 p-3 bg-slate-700/20 rounded-xl">
-                  <span className="text-xl">{b.type === 'flight' ? '✈️' : b.type === 'hotel' ? '🏨' : '🎫'}</span>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-slate-200 capitalize">{b.type.replace('_',' ')}</p>
-                    <p className="text-xs text-slate-400">{b.bookingReference}</p>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-semibold text-white text-sm">${b.pricing?.totalPrice?.toLocaleString()}</p>
-                    <span className={clsx('text-xs', b.status === 'confirmed' ? 'text-emerald-400' : 'text-slate-400')}>{b.status}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+          {editing && <TripFormModal trip={t} onClose={() => setEditing(false)} />}
+        </>
+      )}
+    </QueryState>
   )
 }
