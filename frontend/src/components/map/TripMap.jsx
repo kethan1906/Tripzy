@@ -41,8 +41,8 @@ export default function TripMap({ markers, lines = [], focus, fitKey, label }) {
   useEffect(() => {
     layer.current.clearLayers()
     lines.forEach(({ points, done }) => L.polyline(points, done
-      ? { color: '#1d7a54', weight: 6 }
-      : { color: '#16213e', weight: 4, dashArray: '10 8' }).addTo(layer.current))
+      ? { color: '#17694d', weight: 5 }
+      : { color: '#0f3640', weight: 3, dashArray: '10 8' }).addTo(layer.current))
     markers.forEach((m) => L.marker([m.lat, m.lng], { icon: pinIcon(m), title: m.title, zIndexOffset: m.tone === 'now' || m.tone === 'you' ? 500 : 0 })
       .bindPopup(popup(m)).addTo(layer.current))
   }, [markers, lines])

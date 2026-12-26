@@ -110,7 +110,7 @@ function ActiveTrip({ liveTrip }) {
         <Panel title="All stops"><StepList steps={steps} onSelect={(c) => setFocus({ ...c })} /></Panel>
       </div>
       <div className="grid gap-6">
-        <div className="bubble mb-4">
+        <div className="next-up">
           <div className="list-title">Now, stop {index + 1}</div>
           <h2 className="panel-title mt-1">{step.title}</h2>
           <p>{step.time}, {step.location.address}</p>

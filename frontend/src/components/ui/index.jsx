@@ -1,4 +1,4 @@
-/** Shared building blocks of the comic-panel design system. */
+/** Shared building blocks of the Tripzy interface. */
 import { useEffect, useId, useRef } from 'react'
 import { Loader2, X } from 'lucide-react'
 import clsx from 'clsx'
@@ -109,7 +109,7 @@ export function Modal({ title, onClose, children, wide }) {
     <dialog
       ref={ref} aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); onClose() }}
       onMouseDown={(e) => { if (e.target === ref.current) onClose() }}
-      className={clsx('m-auto w-[calc(100%-32px)] rounded-[10px] bg-transparent p-0 pb-1.5 pr-1.5 text-ink backdrop:bg-[#16213e]/70', wide ? 'max-w-2xl' : 'max-w-lg')}
+      className={clsx('m-auto w-[calc(100%-32px)] rounded-xl bg-transparent p-0 text-ink backdrop:bg-[#0f3640]/65', wide ? 'max-w-2xl' : 'max-w-lg')}
     >
       <div className="panel pop-in">
         <div className="mb-4 flex items-start justify-between gap-4">

@@ -4,8 +4,8 @@
   "description": "Plan a trip day by day, follow it live on a map, and split the costs with your group.",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#fbf4e2",
-  "theme_color": "#16213e",
+  "background_color": "#eaf2f3",
+  "theme_color": "#0f3640",
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

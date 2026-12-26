@@ -9,7 +9,7 @@ const TONES = { warning: 'medium', danger: 'high', critical: 'high', info: 'info
 export default function AlertCard({ alert, compact, children }) {
   const Icon = ICONS[alert.type] || Bell
   return (
-    <article className={clsx('flex gap-3 rounded-lg border-2 border-ink p-3', alert.isRead ? 'bg-panel' : 'bg-[var(--caption)]')}>
+    <article className={clsx('flex gap-3 rounded-lg p-3.5', alert.isRead ? 'bg-panel shadow-[0_0_0_1px_var(--hair)]' : 'bg-[var(--caption)]')}>
       <span className={clsx('badge h-fit !rounded-lg !p-1.5', TONES[alert.severity])}><Icon size={18} aria-label={alert.type} /></span>
       <div className="min-w-0 flex-1">
         <h3 className="font-bold">{alert.title}</h3>

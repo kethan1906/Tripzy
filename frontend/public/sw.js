@@ -1,7 +1,7 @@
 /* Caches the app shell so Tripzy opens without a connection. API responses are not cached here:
    the app keeps its own copies in IndexedDB and clears them on sign-out (src/utils/offlineCache.js). */
 
-const CACHE = 'tripzy-shell-v2'
+const CACHE = 'tripzy-shell-v3'
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.add('/')).then(() => self.skipWaiting()))

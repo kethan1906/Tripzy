@@ -7,8 +7,8 @@ export default {
     extend: {
       colors: { ink: 'var(--ink)', paper: 'var(--paper)', panel: 'var(--panel)', pop: 'var(--pop)', zap: 'var(--zap)' },
       fontFamily: {
-        display: ['"Bowlby One"', '"Arial Black"', '"Helvetica Neue"', 'sans-serif'],
-        body: ['"Atkinson Hyperlegible"', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
+        display: ['"Bricolage Grotesque Variable"', 'system-ui', 'sans-serif'],
+        body: ['"Figtree Variable"', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
       },
     },
   },

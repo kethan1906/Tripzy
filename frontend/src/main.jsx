@@ -3,9 +3,8 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'react-hot-toast'
-import '@fontsource/bowlby-one/latin-400.css'
-import '@fontsource/atkinson-hyperlegible/latin-400.css'
-import '@fontsource/atkinson-hyperlegible/latin-700.css'
+import '@fontsource-variable/bricolage-grotesque/index.css'
+import '@fontsource-variable/figtree/index.css'
 import './styles/globals.css'
 import App from './App'
 import { queryClient } from './services/queryClient'
@@ -15,8 +14,7 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 }
 
 const toastStyle = {
-  background: 'var(--panel)', color: 'var(--ink)', border: '2px solid var(--ink)', borderRadius: 8,
-  boxShadow: '3px 3px 0 var(--ink)', fontWeight: 700,
+  background: 'var(--ink)', color: '#fff', borderRadius: 10, boxShadow: 'var(--shadow)', fontWeight: 600,
 }
 
 ReactDOM.createRoot(document.getElementById('root')).render(

@@ -36,7 +36,7 @@ export default function ItineraryPage() {
               <nav aria-label="Saved itineraries" className="grid gap-3">
                 {itineraries.map((i) => (
                   <Link key={i._id} to={`/itinerary/${i._id}`} aria-current={i._id === selected || undefined}
-                    className={clsx('block rounded-lg border-2 border-ink p-3 no-underline', i._id === selected || i.trip?._id === selected ? 'bg-pop shadow-[3px_3px_0_var(--ink)]' : 'bg-panel hover:bg-[var(--caption)]')}>
+                    className={clsx('block rounded-lg border p-3.5 no-underline', i._id === selected || i.trip?._id === selected ? 'border-[var(--zap)] bg-[var(--info-tint)]' : 'border-[var(--hair)] bg-panel hover:border-[var(--field-line)]')}>
                     <strong>{i.title}</strong>
                     <div className="text-sm">{plural(i.summary.totalDays, 'day')}, {money(i.summary.totalEstimatedCost)}{i.trip && `, ${i.trip.title}`}</div>
                   </Link>

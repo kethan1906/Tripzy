@@ -21,9 +21,9 @@ export default function OfferCard({ offer, onBook }) {
   const { title, main, detail, unit } = offerLines(offer)
   return (
     <article className="ticket">
-      <div className="flex-1 p-[18px]">
+      <div className="flex-1 p-5">
         <h3 className="font-bold">{title}</h3>
-        <p className="mt-1 font-display text-lg">{main}</p>
+        <p className="mt-1 font-display text-xl font-semibold">{main}</p>
         <p className="soft text-[15px]">{detail}</p>
       </div>
       <div className="ticket-stub flex items-center justify-between gap-3">

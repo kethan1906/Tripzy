@@ -46,7 +46,7 @@ export default function PollsTab({ group, userId, isOwner }) {
               const share = total ? Math.round((o.votes.length / total) * 100) : 0
               return (
                 <button key={o._id} type="button" aria-pressed={mine} disabled={!poll.isOpen || vote.isPending} onClick={() => vote.mutate({ poll: poll._id, option: o._id })}
-                  className="relative overflow-hidden rounded-lg border-2 border-ink bg-white px-3 py-2 text-left enabled:hover:bg-[var(--caption)]">
+                  className="relative overflow-hidden rounded-lg border border-[var(--field-line)] bg-white px-3.5 py-2.5 text-left enabled:hover:bg-[var(--caption)]">
                   <span className="absolute inset-y-0 left-0 bg-[var(--info-tint)]" style={{ width: `${share}%` }} aria-hidden />
                   <span className="relative flex justify-between gap-3"><span className="flex items-center gap-2 font-bold">{mine && <Check size={16} aria-label="Your vote" />}{o.label}</span><span className="tabular-nums">{o.votes.length}</span></span>
                 </button>

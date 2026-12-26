@@ -35,7 +35,7 @@ export default function GroupsPage() {
               const members = g.members.filter((m) => m.status === 'active')
               return (
                 <article key={g._id} className="ticket">
-                  <div className="flex-1 p-[18px]">
+                  <div className="flex-1 p-5">
                     <h2 className="panel-title"><Link to={`/groups/${g._id}`} className="no-underline hover:underline">{g.name}</Link></h2>
                     {g.description && <p className="mt-1">{g.description}</p>}
                     {g.trip && <p className="soft mt-1">Trip: {g.trip.title}</p>}

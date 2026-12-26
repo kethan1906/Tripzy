@@ -18,24 +18,25 @@ export default function LandingPage() {
   return (
     <>
       <PublicHeader />
-      <main className="shell grid gap-8 pb-14 pt-8">
-        <section className="grid items-center gap-8 lg:grid-cols-[5fr_6fr]">
-          <div className="grid justify-items-start gap-5">
-            <h1 className="font-display text-[clamp(32px,5.4vw,56px)] leading-[1.08]">From &ldquo;let&rsquo;s go&rdquo; to the last cab home</h1>
+      <section className="hero">
+        <HeroStrip />
+        <div className="shell min-h-[600px] pt-12 sm:min-h-[640px] sm:pt-16">
+          <div className="grid max-w-[620px] justify-items-start gap-5">
+            <h1 className="font-display text-[clamp(38px,6vw,68px)] font-semibold leading-[1.02] tracking-[-0.03em]">From &ldquo;let&rsquo;s go&rdquo; to the last cab home</h1>
             <p className="max-w-[48ch] text-lg">Tripzy plans your days, guides you through them on a map, and keeps the money straight, alone or with a group.</p>
             <div className="flex flex-wrap gap-3">
               <Link to="/register" className="btn btn-primary">Plan a trip</Link>
               <Link to="/login" className="btn">Sign in</Link>
             </div>
           </div>
-          <div className="panel overflow-hidden !p-0"><HeroStrip /></div>
-        </section>
-
-        <section aria-label="What Tripzy does" className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        </div>
+      </section>
+      <main className="shell grid gap-14 pb-16 pt-14">
+        <section aria-label="What Tripzy does" className="grid gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-4">
           {STRIP.map(({ icon: Icon, title, text }) => (
-            <div key={title} className="panel">
-              <Icon size={30} aria-hidden />
-              <h2 className="panel-title mt-2">{title}</h2>
+            <div key={title}>
+              <Icon size={28} strokeWidth={1.75} className="text-[var(--zap)]" aria-hidden />
+              <h2 className="panel-title mt-3">{title}</h2>
               <p className="mt-1">{text}</p>
             </div>
           ))}

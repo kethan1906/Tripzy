@@ -5,10 +5,10 @@ export default function PublicHeader({ tagline }) {
   const token = useAuthStore((s) => s.token)
   return (
     <header className="masthead">
-      <div className="shell flex flex-wrap items-end justify-between gap-4 py-5">
+      <div className="shell flex flex-wrap items-center justify-between gap-4 py-4">
         <div>
           <Link to="/" className="wordmark">Tripzy</Link>
-          {tagline && <p className="mt-1 max-w-[60ch] text-[#e9e2cf]">{tagline}</p>}
+          {tagline && <p className="mt-1 max-w-[60ch] text-[#cfe2e6]">{tagline}</p>}
         </div>
         <div className="flex gap-3">
           {token

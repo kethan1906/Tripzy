@@ -2,7 +2,7 @@ import { money } from '../../utils/format'
 
 export default function BudgetMeter({ analysis }) {
   const { totalBudget, totalSpent, remaining, percentUsed, isOverBudget } = analysis
-  const colour = percentUsed >= 100 ? 'var(--high)' : percentUsed >= 90 ? '#ffb52e' : 'var(--low)'
+  const colour = percentUsed >= 100 ? 'var(--high)' : percentUsed >= 90 ? '#e09a1f' : 'var(--low)'
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap justify-between gap-2"><span>{money(totalSpent)} of {money(totalBudget)}</span><strong>{percentUsed}% used</strong></div>
